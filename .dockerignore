@@ -1,8 +1,25 @@
-node_modules
-dist
-.env
-*.env
+# Patterns are matched from the build-context root; `**/` makes them apply in
+# subdirectories too (backend/.env, frontend/node_modules, …).
+
+# Dependencies and build output — rebuilt inside the image
+**/node_modules
+**/dist
+
+# Secrets and local state — must never reach a build layer
+**/.env
+**/.env.*
+**/*.env
+data/
+**/*.pem
+**/*.key
+**/service-account*.json
+**/*-sa-key*.json
+
+# Repo metadata and docs
 .git
+.github
 .gitignore
-*.md
+**/*.md
+
+# Legacy slideshow photos
 backgrounds/

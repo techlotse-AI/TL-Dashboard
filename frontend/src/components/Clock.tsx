@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { format, toZonedTime } from 'date-fns-tz';
 import { Settings } from 'lucide-react';
 import { AppConfig } from '../types';
+import { safeTimeZone } from '../lib/time';
 
 interface Props {
   config: AppConfig;
@@ -17,7 +18,7 @@ export default function Clock({ config, scale = 1, onSettingsOpen }: Props) {
     return () => clearInterval(id);
   }, []);
 
-  const tz = config.timezone || 'Europe/Zurich';
+  const tz = safeTimeZone(config.timezone);
   const zoned = toZonedTime(now, tz);
 
   const timeStr = format(zoned, 'HH:mm', { timeZone: tz });

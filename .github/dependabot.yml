@@ -4,11 +4,19 @@
 # Covers all four dependency surfaces in this repo:
 #   - npm (backend)   — Express API
 #   - npm (frontend)  — React/Vite dashboard
-#   - docker          — node:22-alpine base images in Dockerfile
-#   - github-actions  — action pins in .github/workflows/
+#   - docker          — node:24-alpine base image (digest-pinned) in Dockerfile
+#   - github-actions  — action SHA pins in .github/workflows/
 #
 # Updates are grouped so a week's patches arrive as one PR per ecosystem
 # rather than a dozen. Majors are kept separate — they need a human.
+#
+# npm version updates wait out a cooldown after a release is published, so a
+# hijacked package version is usually yanked before Dependabot proposes it.
+# Security updates are not delayed by the cooldown.
+#
+# Also enable, in GitHub → Settings → Code security: "Dependabot alerts" and
+# "Dependabot security updates" — those raise PRs for vulnerable TRANSITIVE
+# dependencies, which version updates (this file) never touch.
 # ─────────────────────────────────────────────────────────────────────────────
 
 version: 2
@@ -27,6 +35,8 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Zurich
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
@@ -47,6 +57,8 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Zurich
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"

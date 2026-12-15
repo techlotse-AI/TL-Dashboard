@@ -13,13 +13,14 @@
  * ── Option C: Google API OAuth2 ──────────────────────────────────────────────
  *  Set GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REFRESH_TOKEN.
  */
-import axios from 'axios';
+import crypto from 'crypto';
 import ical, { type VEvent } from 'node-ical';
 import { google } from 'googleapis';
 import fs from 'fs';
 import { config } from '../config';
 import { getEffectiveConfig } from './settingsService';
 import { getCache, withCache } from './cache';
+import { fetchTextBounded, hostOf } from './http';
 import { logger } from '../logger';
 
 export interface CalendarEvent {
@@ -29,12 +30,12 @@ export interface CalendarEvent {
   end: string;          // ISO string
   allDay: boolean;
   location?: string;
-  description?: string;
   color?: string;
 }
 
 export interface CalendarData {
   events: CalendarEvent[];
+  /** Non-secret label for the source (iCal host or Google calendar id) — never the iCal URL. */
   calendarId: string;
   fetchedAt: string;
 }
@@ -42,14 +43,32 @@ export interface CalendarData {
 const cache = getCache('calendar', config.calendar.refreshMinutes * 60);
 
 // ── iCal fetcher ───────────────────────────────────────────────────────────────
-async function fetchFromIcal(url: string): Promise<CalendarEvent[]> {
-  logger.info(`Fetching calendar via iCal: ${url.split('?')[0]}…`);
 
-  // Download the .ics file
-  const { data: icsText } = await axios.get<string>(url, {
-    timeout: 15000,
-    responseType: 'text',
-    headers: { 'Accept': 'text/calendar' },
+/** Large, long-lived calendars reach a few MB; beyond this it is hostile or a misconfiguration. */
+const ICAL_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * node-ical returns `{ params, val }` instead of a string when a property has
+ * parameters (e.g. `SUMMARY;LANGUAGE=de:…`, common in Outlook invites).
+ * Rendering that object would crash the widget, so always coerce to text.
+ */
+function icalText(v: unknown): string | undefined {
+  if (typeof v === 'string') return v;
+  if (v && typeof v === 'object' && 'val' in v) {
+    const val = (v as { val: unknown }).val;
+    return typeof val === 'string' ? val : val == null ? undefined : String(val);
+  }
+  return v == null ? undefined : String(v);
+}
+
+async function fetchFromIcal(url: string): Promise<CalendarEvent[]> {
+  // Host only — the path of a Google "secret address" IS the secret
+  logger.info(`Fetching calendar via iCal from ${hostOf(url)}`);
+
+  const icsText = await fetchTextBounded(url, {
+    maxBytes: ICAL_MAX_BYTES,
+    timeoutMs: 20_000,
+    accept: 'text/calendar',
   });
 
   const parsed = ical.parseICS(icsText);
@@ -90,14 +109,15 @@ async function fetchFromIcal(url: string): Promise<CalendarEvent[]> {
       typeof startRaw === 'string' && !startRaw.includes('T')
     );
 
+    // Descriptions are not shown on the dashboard and often hold meeting links
+    // or dial-in codes, so they are not sent to the browser at all.
     events.push({
-      id: ev.uid ?? key,
-      title: (ev.summary as string | undefined) ?? '(no title)',
+      id: icalText(ev.uid) ?? key,
+      title: icalText(ev.summary)?.trim() || '(no title)',
       start: startDate.toISOString(),
       end: endDate.toISOString(),
       allDay,
-      location: (ev.location as string | undefined) ?? undefined,
-      description: (ev.description as string | undefined) ?? undefined,
+      location: icalText(ev.location)?.trim() || undefined,
     });
   }
 
@@ -155,7 +175,6 @@ async function fetchFromGoogleApi(calendarId: string): Promise<CalendarEvent[]> 
     end:   item.end?.dateTime   ?? item.end?.date   ?? '',
     allDay: !item.start?.dateTime,
     location: item.location ?? undefined,
-    description: item.description ?? undefined,
     color: item.colorId ?? undefined,
   }));
 }
@@ -172,7 +191,10 @@ export async function fetchCalendarEvents(): Promise<CalendarData> {
     return { events: [], calendarId: '', fetchedAt: new Date().toISOString() };
   }
 
-  const cacheKey = icalUrl ? `ical-${icalUrl}` : `gcal-${calendarId}`;
+  // Hash the iCal URL for the cache key so the secret is not held as a key string
+  const cacheKey = icalUrl
+    ? `ical-${crypto.createHash('sha256').update(icalUrl).digest('hex').slice(0, 16)}`
+    : `gcal-${calendarId}`;
 
   return withCache(cache, cacheKey, async () => {
     let events: CalendarEvent[];
@@ -186,7 +208,7 @@ export async function fetchCalendarEvents(): Promise<CalendarData> {
 
     return {
       events,
-      calendarId: icalUrl ? icalUrl.split('?')[0] : calendarId,
+      calendarId: icalUrl ? hostOf(icalUrl) : calendarId,
       fetchedAt: new Date().toISOString(),
     };
   });

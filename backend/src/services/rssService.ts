@@ -1,19 +1,23 @@
 /**
  * RSS news ticker service.
  * Parses one or more RSS/Atom feeds and returns a flat list of headlines.
- * Feed URLs are configured via RSS_FEEDS (comma-separated).
+ * Feed URLs come from the Settings panel, falling back to RSS_FEEDS (comma-separated).
+ *
+ * Feeds are fetched with fetchTextBounded() (size cap, hard deadline, limited
+ * redirects) and only then handed to the parser — rss-parser's own parseURL()
+ * buffers without limit and its timeout does not abort the transfer.
  */
 import Parser from 'rss-parser';
 import { config } from '../config';
+import { getEffectiveConfig } from './settingsService';
 import { getCache, withCache } from './cache';
+import { fetchTextBounded, hostOf } from './http';
 import { logger } from '../logger';
 
-const parser = new Parser({
-  timeout: 10000,
-  customFields: {
-    item: ['media:thumbnail', 'enclosure'],
-  },
-});
+const FEED_MAX_BYTES = 2 * 1024 * 1024;
+const MAX_FEEDS = 10;
+
+const parser = new Parser();
 
 export interface NewsItem {
   title: string;
@@ -29,36 +33,52 @@ export interface RssData {
 
 const cache = getCache('rss', config.rss.refreshMinutes * 60);
 
-export async function fetchRssFeeds(): Promise<RssData> {
-  return withCache(cache, 'rss', async () => {
-    const feeds = config.rss.feeds
-      .split(',')
-      .map((f) => f.trim())
-      .filter(Boolean);
+/** Feed fields can be objects (e.g. Atom `type="xhtml"` titles) — only ever return text. */
+function asText(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+}
 
+function safeLink(v: unknown): string {
+  const s = asText(v);
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+export async function fetchRssFeeds(): Promise<RssData> {
+  const feeds = getEffectiveConfig().rssFeeds
+    .split(',')
+    .map((f) => f.trim())
+    .filter(Boolean)
+    .slice(0, MAX_FEEDS);
+
+  return withCache(cache, `rss-${feeds.join(',')}`, async () => {
     logger.info(`Fetching ${feeds.length} RSS feed(s)`);
 
     const results = await Promise.allSettled(
       feeds.map(async (url) => {
-        const feed = await parser.parseURL(url);
-        const source = feed.title ?? new URL(url).hostname;
+        const xml = await fetchTextBounded(url, {
+          maxBytes: FEED_MAX_BYTES,
+          timeoutMs: 15_000,
+          accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
+        });
+        const feed = await parser.parseString(xml);
+        const source = asText(feed.title) || hostOf(url);
         return (feed.items ?? []).slice(0, config.rss.maxItems).map((item) => ({
-          title: (item.title ?? '').replace(/\s+/g, ' ').trim(),
-          link: item.link ?? '',
-          pubDate: item.pubDate ?? item.isoDate ?? null,
+          title: asText(item.title),
+          link: safeLink(item.link),
+          pubDate: asText(item.pubDate) || asText(item.isoDate) || null,
           source,
         }));
       }),
     );
 
     const items: NewsItem[] = [];
-    for (const result of results) {
+    results.forEach((result, i) => {
       if (result.status === 'fulfilled') {
-        items.push(...result.value);
+        items.push(...result.value.filter((it) => it.title));
       } else {
-        logger.warn(`RSS fetch failed: ${result.reason}`);
+        logger.warn(`RSS fetch failed for ${hostOf(feeds[i])}: ${(result.reason as Error)?.message ?? result.reason}`);
       }
-    }
+    });
 
     // Sort by date descending, newest first
     items.sort((a, b) => {

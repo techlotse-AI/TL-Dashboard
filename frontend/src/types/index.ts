@@ -7,7 +7,10 @@ export interface AppConfig {
   weatherLat: string;
   weatherLon: string;
   commuteToStation: string;
-  calendarIcalUrl: string;
+  /** The iCal URL itself is a secret and is never sent to the browser. */
+  calendarIcalConfigured: boolean;
+  /** Where it comes from: the Settings panel can only remove a 'settings' URL. */
+  calendarIcalSource: 'settings' | 'env' | 'none';
   calendarDisplayDays: number;
   holidayCountry: string;
   holidayTown1: string;
@@ -32,11 +35,13 @@ export interface AppConfig {
   metarRefreshMinutes: number;
 }
 
-// Settings saved via /api/settings
+// Settings saved via POST /api/settings.
+// calendarIcalUrl is write-only: send it only to set a new URL, or "" to remove it.
 export type SavedSettings = Partial<Omit<AppConfig,
   'refreshWeatherMinutes'|'refreshTransportSeconds'|
-  'refreshCalendarMinutes'|'refreshRssMinutes'|'metarRefreshMinutes'
->>;
+  'refreshCalendarMinutes'|'refreshRssMinutes'|'metarRefreshMinutes'|
+  'calendarIcalConfigured'|'calendarIcalSource'
+>> & { calendarIcalUrl?: string };
 
 // METAR
 export interface SkyLayer { cover: string; base: number | null; }
@@ -169,7 +174,6 @@ export interface CalendarEvent {
   end: string;
   allDay: boolean;
   location?: string;
-  description?: string;
   color?: string;
 }
 export interface CalendarData {

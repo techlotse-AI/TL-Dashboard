@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { toZonedTime, format as formatTz } from 'date-fns-tz';
 import { FetchState, WeatherData, HourlyWeather, DailyWeather } from '../types';
 import WeatherIcon from './WeatherIcon';
+import { safeTimeZone } from '../lib/time';
 
 interface Props {
   state: FetchState<WeatherData>;
@@ -58,7 +59,8 @@ function dayMark(isoStr: string): string {
  * Hourly times are timezone-naive local strings ("2026-09-13T14:00"), so we
  * compare against the current local hour formatted the same way.
  */
-function pickSlots(hourly: HourlyWeather[], timezone: string): HourlyWeather[] {
+function pickSlots(hourly: HourlyWeather[], tz: string): HourlyWeather[] {
+  const timezone = safeTimeZone(tz);
   const nowStr = formatTz(toZonedTime(new Date(), timezone), "yyyy-MM-dd'T'HH:00", { timeZone: timezone });
   let start = hourly.findIndex((h) => h.time >= nowStr);
   if (start < 0) start = 0;

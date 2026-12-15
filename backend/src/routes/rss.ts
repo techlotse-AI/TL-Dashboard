@@ -11,7 +11,7 @@ router.get('/', async (_req: Request, res: Response) => {
     res.json(data);
   } catch (err) {
     logger.error(`RSS route error: ${err}`);
-    res.status(502).json({ error: 'Failed to fetch RSS data', detail: String(err) });
+    res.status(502).json({ error: 'RSS data is temporarily unavailable' });
   }
 });
 

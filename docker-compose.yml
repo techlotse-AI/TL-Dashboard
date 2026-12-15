@@ -4,27 +4,29 @@
 # Pulls a pre-built image from DockerHub. No local build required.
 #
 # Usage:
-#   cp .env.example .env       # configure once
+#   cp .env.example .env       # configure once (see ALLOWED_HOSTS below)
 #   docker compose up -d       # start
 #   docker compose pull        # update to latest
 #   docker compose down        # stop
 #
 # Open http://localhost:18181 in a browser.
+#
+# The dashboard has no login. Anyone who can reach the port can view it and
+# change its settings, so keep it on a trusted network.
 # ─────────────────────────────────────────────────────────────────────────────
 name: tl-dashboard
 
 services:
   dashboard:
-    # NOTE: renamed from techlotse/tl-dashboard-core in v0.5.0 (repo moved to
-    # techlotse-AI/TL-Dashboard). This image does NOT exist on DockerHub until
-    # CI publishes it successfully at least once -- the Build & Push job is
-    # currently failing at DockerHub login because the org-level secrets still
-    # live under the old "techlotse" org. Do NOT `docker compose pull` on the
-    # production host until that first publish has succeeded.
+    # For reproducible deploys, pin a release instead of :latest,
+    # e.g. techlotse/tl-dashboard:0.7.0
     image: techlotse/tl-dashboard:latest
     restart: unless-stopped
     ports:
-      # Dashboard available at http://localhost:18181
+      # Dashboard available at http://<host>:18181 from the whole network.
+      # If a reverse proxy on THIS host is the only client, bind to loopback
+      # instead so the port is not reachable directly:
+      #   - "127.0.0.1:18181:3001"
       - "18181:3001"
     env_file:
       - path: .env
@@ -32,6 +34,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
+      # Host names the dashboard answers for — required if you open it by a real
+      # domain name (IPs and .local/.lan names work without it). Blocks
+      # DNS-rebinding attacks from web pages on the LAN. Set it in .env, e.g.
+      #   ALLOWED_HOSTS=dashboard.example.com,192.168.1.20:18181
     volumes:
       # ── Persistent settings (UI-saved config survives restarts) ───────────
       - ./data:/app/data
@@ -39,6 +45,17 @@ services:
       # ── Google service account key (optional) ─────────────────────────────
       # Uncomment and update the path if using a Google service account JSON:
       # - /path/to/your/service-account-key.json:/run/secrets/google_sa_key.json:ro
+
+    # ── Container hardening ─────────────────────────────────────────────────
+    # The app only writes to /app/data; everything else can be read-only.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/health"]
       interval: 30s

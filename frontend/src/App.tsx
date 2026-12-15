@@ -7,6 +7,7 @@ import Holidays from './components/Holidays';
 import NewsTicker from './components/NewsTicker';
 import MetarWidget from './components/MetarWidget';
 import SettingsPanel from './components/SettingsPanel';
+import WidgetBoundary from './components/WidgetBoundary';
 import { useAutoRefresh } from './hooks/useAutoRefresh';
 import {
   AppConfig,
@@ -25,7 +26,8 @@ const DEFAULT_CONFIG: AppConfig = {
   weatherLat: '47.3769',
   weatherLon: '8.5417',
   commuteToStation: '',
-  calendarIcalUrl: '',
+  calendarIcalConfigured: false,
+  calendarIcalSource: 'none',
   calendarDisplayDays: 14,
   holidayCountry: 'CH',
   holidayTown1: '',
@@ -133,49 +135,63 @@ export default function App() {
       <div className="dash-shell absolute inset-0 z-10">
         <div className="dash-grid">
 
+          {/* Each widget has its own error boundary: bad data in one widget
+              must not blank the whole display or hide the settings panel. */}
           <div className="dash-area-clock panel px-5 py-4 flex items-center min-h-0 min-w-0">
-            <Clock config={appConfig} scale={appConfig.scaleClock} onSettingsOpen={() => openSettings('clock')} />
+            <WidgetBoundary name="Clock">
+              <Clock config={appConfig} scale={appConfig.scaleClock} onSettingsOpen={() => openSettings('clock')} />
+            </WidgetBoundary>
           </div>
 
           <div className="dash-area-weather min-h-0 min-w-0">
-            <Weather
-              state={weather}
-              timezone={appConfig.timezone}
-              scale={appConfig.scaleWeather}
-              onSettingsOpen={() => openSettings('weather')}
-            />
+            <WidgetBoundary name="Weather">
+              <Weather
+                state={weather}
+                timezone={appConfig.timezone}
+                scale={appConfig.scaleWeather}
+                onSettingsOpen={() => openSettings('weather')}
+              />
+            </WidgetBoundary>
           </div>
 
           <div className="dash-area-calendar min-h-0 min-w-0">
-            <CalendarWidget
-              state={calendar}
-              displayDays={appConfig.calendarDisplayDays}
-              scale={appConfig.scaleCalendar}
-              onSettingsOpen={() => openSettings('calendar')}
-            />
+            <WidgetBoundary name="Calendar">
+              <CalendarWidget
+                state={calendar}
+                displayDays={appConfig.calendarDisplayDays}
+                scale={appConfig.scaleCalendar}
+                onSettingsOpen={() => openSettings('calendar')}
+              />
+            </WidgetBoundary>
           </div>
 
           <div className="dash-area-transport min-h-0 min-w-0">
-            <Transport state={transport} scale={appConfig.scaleTransport} onSettingsOpen={() => openSettings('transport')} />
+            <WidgetBoundary name="SBB">
+              <Transport state={transport} scale={appConfig.scaleTransport} onSettingsOpen={() => openSettings('transport')} />
+            </WidgetBoundary>
           </div>
 
           <div className="dash-area-holidays min-h-0 min-w-0">
-            <Holidays
-              state={holidays}
-              town1={appConfig.holidayTown1}
-              town2={appConfig.holidayTown2}
-              maxItems={appConfig.holidaysMaxItems}
-              scale={appConfig.scaleHolidays}
-              onSettingsOpen={() => openSettings('holidays')}
-            />
+            <WidgetBoundary name="Holidays">
+              <Holidays
+                state={holidays}
+                town1={appConfig.holidayTown1}
+                town2={appConfig.holidayTown2}
+                maxItems={appConfig.holidaysMaxItems}
+                scale={appConfig.scaleHolidays}
+                onSettingsOpen={() => openSettings('holidays')}
+              />
+            </WidgetBoundary>
           </div>
 
           <div className="dash-area-metar min-h-0 min-w-0">
-            <MetarWidget
-              state={metar}
-              scale={appConfig.scaleMetar}
-              onSettingsOpen={() => openSettings('metar')}
-            />
+            <WidgetBoundary name="METAR">
+              <MetarWidget
+                state={metar}
+                scale={appConfig.scaleMetar}
+                onSettingsOpen={() => openSettings('metar')}
+              />
+            </WidgetBoundary>
           </div>
 
         </div>
@@ -186,12 +202,14 @@ export default function App() {
         className="absolute bottom-0 left-0 right-0 z-20"
         style={{ padding: 'clamp(6px, 0.8vw, 16px)' }}
       >
-        <NewsTicker
-          state={rss}
-          itemDurationMs={appConfig.rssItemDurationSeconds * 1000}
-          scale={appConfig.scaleNewsTicker}
-          onSettingsOpen={() => openSettings('rss')}
-        />
+        <WidgetBoundary name="News">
+          <NewsTicker
+            state={rss}
+            itemDurationMs={appConfig.rssItemDurationSeconds * 1000}
+            scale={appConfig.scaleNewsTicker}
+            onSettingsOpen={() => openSettings('rss')}
+          />
+        </WidgetBoundary>
       </div>
 
       {/* ── Settings panel ────────────────────────────────────────────────── */}

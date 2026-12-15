@@ -97,19 +97,26 @@ function Section({ id, title, icon, children }: {
 
 export default function SettingsPanel({ open, initialWidget, config, onClose }: Props) {
   const [form, setForm] = useState<SavedSettings>({});
+  // Snapshot of the values the panel opened with — only changed fields are saved,
+  // so an env default the validator would reject can't block unrelated saves.
+  const [initial, setInitial] = useState<SavedSettings>({});
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [saveError, setSaveError] = useState('');
+  // The iCal URL is a secret the server never returns. The field starts empty;
+  // it is only sent when the user types a new URL or asks to remove it.
+  const [icalInput, setIcalInput] = useState('');
+  const [icalRemove, setIcalRemove] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Populate form from current config whenever panel opens
   useEffect(() => {
     if (open) {
-      setForm({
+      const snapshot: SavedSettings = {
         timezone:                  config.timezone,
         weatherLat:                config.weatherLat,
         weatherLon:                config.weatherLon,
         stationName:               config.stationName,
         commuteToStation:          config.commuteToStation,
-        calendarIcalUrl:           config.calendarIcalUrl,
         calendarDisplayDays:       config.calendarDisplayDays,
         holidayCountry:            config.holidayCountry,
         holidayTown1:              config.holidayTown1,
@@ -125,8 +132,13 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
         scaleHolidays:             config.scaleHolidays,
         scaleMetar:                config.scaleMetar,
         scaleNewsTicker:           config.scaleNewsTicker,
-      });
+      };
+      setForm(snapshot);
+      setInitial(snapshot);
+      setIcalInput('');
+      setIcalRemove(false);
       setSaveStatus('idle');
+      setSaveError('');
     }
   }, [open, config]);
 
@@ -146,18 +158,38 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
 
   async function handleSave() {
     setSaveStatus('saving');
+    setSaveError('');
+    const payload: Record<string, unknown> = {};
+    for (const key of Object.keys(form) as (keyof SavedSettings)[]) {
+      if (form[key] !== initial[key]) payload[key] = form[key];
+    }
+    if (icalRemove) payload.calendarIcalUrl = '';
+    else if (icalInput.trim()) payload.calendarIcalUrl = icalInput.trim();
+    if (Object.keys(payload).length === 0) {
+      onClose();
+      setSaveStatus('idle');
+      return;
+    }
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (typeof body?.error === 'string') message = body.error;
+        } catch { /* non-JSON error body */ }
+        throw new Error(message);
+      }
       setSaveStatus('saved');
       // Reload after short delay so user sees the checkmark
       setTimeout(() => window.location.reload(), 800);
     } catch (err) {
       console.error('Failed to save settings', err);
+      setSaveError(err instanceof Error ? err.message : 'Failed to save settings');
       setSaveStatus('error');
     }
   }
@@ -252,13 +284,37 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
           </Section>
 
           <Section id="calendar" title="Calendar" icon="📅">
-            <Field label="iCal URL" hint="Google Calendar → Settings → Secret iCal address">
+            <Field
+              label="iCal URL"
+              hint={
+                icalRemove
+                  ? 'The saved iCal URL will be removed when you save.'
+                  : config.calendarIcalSource === 'settings'
+                    ? 'A URL is saved (hidden — it is a secret). Leave blank to keep it, or paste a new one to replace it.'
+                    : config.calendarIcalSource === 'env'
+                      ? 'Set via CALENDAR_ICAL_URL in .env (hidden). Paste a URL here to override it, or change .env.'
+                      : 'Google Calendar → Settings → Secret address in iCal format'
+              }
+            >
               <Input
-                value={form.calendarIcalUrl ?? ''}
-                onChange={e => set('calendarIcalUrl', e.target.value)}
-                placeholder="https://calendar.google.com/calendar/ical/..."
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={icalInput}
+                disabled={icalRemove}
+                onChange={e => setIcalInput(e.target.value)}
+                placeholder={config.calendarIcalConfigured ? '•••••••• (saved)' : 'https://calendar.google.com/calendar/ical/...'}
               />
             </Field>
+            {config.calendarIcalSource === 'settings' && (
+              <button
+                type="button"
+                onClick={() => { setIcalRemove(r => !r); setIcalInput(''); }}
+                className="text-xs text-white/40 hover:text-white/70 underline underline-offset-2"
+              >
+                {icalRemove ? 'Keep the saved iCal URL' : 'Remove the saved iCal URL'}
+              </button>
+            )}
             <Field label="Days to display">
               <Input
                 type="number"
@@ -283,12 +339,12 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Canton / region 1" hint="e.g. ZH, BE">
+              <Field label="Canton / region 1" hint="e.g. ZH, BE, DE-BY">
                 <Input
                   value={form.holidayTown1 ?? ''}
                   onChange={e => set('holidayTown1', e.target.value.toUpperCase())}
                   placeholder="ZH"
-                  maxLength={4}
+                  maxLength={6}
                 />
               </Field>
               <Field label="Canton / region 2">
@@ -296,7 +352,7 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
                   value={form.holidayTown2 ?? ''}
                   onChange={e => set('holidayTown2', e.target.value.toUpperCase())}
                   placeholder=""
-                  maxLength={4}
+                  maxLength={6}
                 />
               </Field>
             </div>
@@ -356,7 +412,7 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
         {/* Footer */}
         <div className="px-5 py-4 border-t border-white/[0.07] shrink-0">
           {saveStatus === 'error' && (
-            <p className="text-xs text-red-400 mb-2">Failed to save — check backend logs.</p>
+            <p className="text-xs text-red-400 mb-2 break-words">{saveError || 'Failed to save — check backend logs.'}</p>
           )}
           <button
             onClick={handleSave}

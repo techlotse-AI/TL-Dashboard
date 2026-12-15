@@ -11,7 +11,7 @@ router.get('/', async (_req: Request, res: Response) => {
     res.json(data);
   } catch (err) {
     logger.error(`Holidays route error: ${err}`);
-    res.status(502).json({ error: 'Failed to fetch holiday data', detail: String(err) });
+    res.status(502).json({ error: 'Holidays data is temporarily unavailable' });
   }
 });
 

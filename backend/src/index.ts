@@ -1,9 +1,9 @@
 import express from 'express';
-import cors from 'cors';
 import path from 'path';
 import { config } from './config';
 import { logger } from './logger';
-import { loadSettings, getEffectiveConfig } from './services/settingsService';
+import { loadSettings, getPublicConfig } from './services/settingsService';
+import { hostAllowed, allowedHostsConfigured, allowedHostsList } from './security';
 
 import healthRouter      from './routes/health';
 import weatherRouter     from './routes/weather';
@@ -18,13 +18,50 @@ import settingsRouter    from './routes/settings';
 loadSettings();
 
 const app = express();
+app.disable('x-powered-by');
 
-// ── Middleware ──────────────────────────────────────────────────────────────
-app.use(cors({
-  origin: process.env.CORS_ORIGIN ?? '*',
-  methods: ['GET'],
-}));
-app.use(express.json());
+// ── Host check (DNS-rebinding protection) — always on ────────────────────────
+// See security.ts. Without ALLOWED_HOSTS, IP addresses, loopback and LAN-only
+// names are accepted; a public domain name must be listed in ALLOWED_HOSTS.
+app.use((req, res, next) => {
+  if (hostAllowed(req.get('host'))) return next();
+  const host = (req.get('host') ?? '').slice(0, 100);
+  logger.warn(`Rejected request for Host "${host}" — add it to ALLOWED_HOSTS if it is legitimate`);
+  res.status(421).type('text/plain').send(
+    `Misdirected request: "${host.replace(/[^\w.:\-[\]]/g, '')}" is not an allowed host name for this dashboard.\n` +
+    'If this is the address you use, add it to ALLOWED_HOSTS in .env and restart.\n',
+  );
+});
+
+// ── Security headers ─────────────────────────────────────────────────────────
+// Google Fonts is the only third-party origin the page uses.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  next();
+});
+
+// No CORS middleware: the SPA is served from this same origin, so no
+// cross-origin access is needed — and none is granted.
+app.use(express.json({ limit: '16kb' }));
 
 // Request logging
 app.use((req, _res, next) => {
@@ -39,14 +76,13 @@ app.use('/api/transport',   transportRouter);
 app.use('/api/calendar',    calendarRouter);
 app.use('/api/holidays',    holidaysRouter);
 app.use('/api/rss',         rssRouter);
+app.use('/api/metar',       metarRouter);
+app.use('/api/settings',    settingsRouter);
 
-app.use('/api/metar',      metarRouter);
-app.use('/api/settings',   settingsRouter);
-
-// ── Config endpoint — effective config (env defaults + saved settings) ───────
+// ── Config endpoint — effective config without secrets ───────────────────────
 app.get('/api/config', (_req, res) => {
-  const cfg = getEffectiveConfig();
-  res.json(cfg);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getPublicConfig());
 });
 
 // ── API 404 — catch unmatched /api/* before static fallback ──────────────────
@@ -63,11 +99,17 @@ app.use(express.static(frontendDist, { maxAge: '1y', immutable: true, index: fal
 // SPA fallback — any unmatched GET returns index.html
 // Express v5 requires an explicit path parameter (wildcard '*' alone is deprecated)
 app.get('/{*path}', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(frontendDist, 'index.html'));
 });
 
 // ── Global error handler ─────────────────────────────────────────────────────
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: Error & { status?: number; type?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  // body-parser errors (malformed JSON, oversized body) are client errors
+  if (err.status && err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({ error: err.type === 'entity.too.large' ? 'Request body too large' : 'Bad request' });
+    return;
+  }
   logger.error(`Unhandled error: ${err.message}`, err);
   res.status(500).json({ error: 'Internal server error' });
 });
@@ -77,6 +119,11 @@ app.listen(config.port, () => {
   logger.info(`TL-Dashboard API listening on port ${config.port} (${config.nodeEnv})`);
   logger.info(`Timezone: ${config.timezone}`);
   logger.info(`Station: ${config.transport.stationName}`);
+  if (allowedHostsConfigured) {
+    logger.info(`Allowed hosts: ${allowedHostsList.join(', ')} (+ loopback)`);
+  } else {
+    logger.info('ALLOWED_HOSTS not set — serving IP addresses, loopback and LAN-only names (.local, .lan, single-label …). Add public names such as dashboard.example.com to ALLOWED_HOSTS.');
+  }
 });
 
 export default app;
