@@ -98,6 +98,11 @@ function Section({ id, title, icon, children }: {
 export default function SettingsPanel({ open, initialWidget, config, onClose }: Props) {
   const [form, setForm] = useState<SavedSettings>({});
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [saveError, setSaveError] = useState('');
+  // The iCal URL is a secret the server never returns. The field starts empty;
+  // it is only sent when the user types a new URL or asks to remove it.
+  const [icalInput, setIcalInput] = useState('');
+  const [icalRemove, setIcalRemove] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Populate form from current config whenever panel opens
@@ -109,7 +114,6 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
         weatherLon:                config.weatherLon,
         stationName:               config.stationName,
         commuteToStation:          config.commuteToStation,
-        calendarIcalUrl:           config.calendarIcalUrl,
         calendarDisplayDays:       config.calendarDisplayDays,
         holidayCountry:            config.holidayCountry,
         holidayTown1:              config.holidayTown1,
@@ -126,7 +130,10 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
         scaleMetar:                config.scaleMetar,
         scaleNewsTicker:           config.scaleNewsTicker,
       });
+      setIcalInput('');
+      setIcalRemove(false);
       setSaveStatus('idle');
+      setSaveError('');
     }
   }, [open, config]);
 
@@ -146,18 +153,30 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
 
   async function handleSave() {
     setSaveStatus('saving');
+    setSaveError('');
+    const payload: SavedSettings = { ...form };
+    if (icalRemove) payload.calendarIcalUrl = '';
+    else if (icalInput.trim()) payload.calendarIcalUrl = icalInput.trim();
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (typeof body?.error === 'string') message = body.error;
+        } catch { /* non-JSON error body */ }
+        throw new Error(message);
+      }
       setSaveStatus('saved');
       // Reload after short delay so user sees the checkmark
       setTimeout(() => window.location.reload(), 800);
     } catch (err) {
       console.error('Failed to save settings', err);
+      setSaveError(err instanceof Error ? err.message : 'Failed to save settings');
       setSaveStatus('error');
     }
   }
@@ -252,13 +271,35 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
           </Section>
 
           <Section id="calendar" title="Calendar" icon="📅">
-            <Field label="iCal URL" hint="Google Calendar → Settings → Secret iCal address">
+            <Field
+              label="iCal URL"
+              hint={
+                icalRemove
+                  ? 'The saved iCal URL will be removed when you save.'
+                  : config.calendarIcalConfigured
+                    ? 'A URL is saved (hidden — it is a secret). Leave blank to keep it, or paste a new one to replace it.'
+                    : 'Google Calendar → Settings → Secret address in iCal format'
+              }
+            >
               <Input
-                value={form.calendarIcalUrl ?? ''}
-                onChange={e => set('calendarIcalUrl', e.target.value)}
-                placeholder="https://calendar.google.com/calendar/ical/..."
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={icalInput}
+                disabled={icalRemove}
+                onChange={e => setIcalInput(e.target.value)}
+                placeholder={config.calendarIcalConfigured ? '•••••••• (saved)' : 'https://calendar.google.com/calendar/ical/...'}
               />
             </Field>
+            {config.calendarIcalConfigured && (
+              <button
+                type="button"
+                onClick={() => { setIcalRemove(r => !r); setIcalInput(''); }}
+                className="text-xs text-white/40 hover:text-white/70 underline underline-offset-2"
+              >
+                {icalRemove ? 'Keep the saved iCal URL' : 'Remove the saved iCal URL'}
+              </button>
+            )}
             <Field label="Days to display">
               <Input
                 type="number"
@@ -356,7 +397,7 @@ export default function SettingsPanel({ open, initialWidget, config, onClose }: 
         {/* Footer */}
         <div className="px-5 py-4 border-t border-white/[0.07] shrink-0">
           {saveStatus === 'error' && (
-            <p className="text-xs text-red-400 mb-2">Failed to save — check backend logs.</p>
+            <p className="text-xs text-red-400 mb-2 break-words">{saveError || 'Failed to save — check backend logs.'}</p>
           )}
           <button
             onClick={handleSave}

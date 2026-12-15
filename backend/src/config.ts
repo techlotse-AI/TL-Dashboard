@@ -3,7 +3,8 @@
  * See .env.example in the project root for documentation.
  */
 import dotenv from 'dotenv';
-dotenv.config();
+// quiet: dotenv 18 otherwise logs an "injected env" line on every start
+dotenv.config({ quiet: true });
 
 function required(key: string): string {
   const val = process.env[key];
@@ -30,6 +31,10 @@ export const config = {
   // ── Server ────────────────────────────────────────────────────────────────
   port: optionalNumber('PORT', 3001),
   nodeEnv: optional('NODE_ENV', 'production'),
+  // Comma-separated Host names/addresses the dashboard is reached by, e.g.
+  // "dashboard.example.lan,192.168.1.20:18181". Empty = accept any Host
+  // (not recommended: leaves the API open to DNS rebinding). Loopback is always allowed.
+  allowedHosts: optional('ALLOWED_HOSTS', ''),
 
   // ── Timezone ──────────────────────────────────────────────────────────────
   timezone: optional('APP_TIMEZONE', 'Europe/Zurich'),

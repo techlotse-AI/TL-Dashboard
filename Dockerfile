@@ -1,3 +1,6 @@
+# Base image is pinned by digest (multi-arch index) — Dependabot proposes
+# digest bumps as reviewable PRs. Keep all three stages on the same digest.
+#
 # Build args for multi-arch: build stages run on the host (native) platform
 # to avoid QEMU emulation issues with Node.js. Only the runtime stage uses
 # the target platform.
@@ -5,7 +8,7 @@ ARG BUILDPLATFORM
 ARG TARGETPLATFORM
 
 # ── Stage 1: Build frontend ──────────────────────────────────────────────────
-FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend-build
 
 WORKDIR /build
 
@@ -21,7 +24,7 @@ ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 # ── Stage 2: Build backend ───────────────────────────────────────────────────
-FROM --platform=$BUILDPLATFORM node:24-alpine AS backend-build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS backend-build
 
 WORKDIR /build
 
@@ -36,7 +39,7 @@ RUN npm run build
 RUN npm ci --omit=dev --ignore-scripts
 
 # ── Stage 3: Production runtime ──────────────────────────────────────────────
-FROM --platform=$TARGETPLATFORM node:24-alpine AS runtime
+FROM --platform=$TARGETPLATFORM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
 
 LABEL org.opencontainers.image.title="TL-Dashboard"
 LABEL org.opencontainers.image.version="0.6.1"
@@ -46,8 +49,13 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# Unprivileged user, and no package managers in the runtime image: the app
+# never runs npm/yarn, so they are only attack surface (and CVE noise).
 RUN addgroup -S dashboard && \
-    adduser  -S dashboard -G dashboard
+    adduser  -S dashboard -G dashboard && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Production node_modules built natively in the backend-build stage
 COPY --from=backend-build /build/node_modules ./node_modules

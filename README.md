@@ -48,6 +48,7 @@ All configuration lives in your `.env` file. Copy `.env.example` to `.env` and e
 
 | Variable | Default | Description |
 |---|---|---|
+| `ALLOWED_HOSTS` | *(empty)* | Comma-separated host names / addresses the dashboard is opened by, e.g. `dashboard.example.lan,192.168.1.20:18181`. Other `Host` headers get **421**. Strongly recommended — see [Security](#security) |
 | `APP_TIMEZONE` | `Europe/Zurich` | IANA timezone for the clock and scheduling |
 
 ### Weather
@@ -120,11 +121,13 @@ Powered by [Nager.Date](https://date.nager.at/) — no API key required.
 3. In the left sidebar, click your calendar name
 4. Scroll down to **Integrate calendar**
 5. Copy the **"Secret address in iCal format"** link
-6. Paste it into `.env`:
+6. Paste it into `.env` — or into **Settings → Calendar** on the dashboard:
 
 ```
 CALENDAR_ICAL_URL=https://calendar.google.com/calendar/ical/...
 ```
+
+> **This URL is a password.** Anyone who has it can read your whole calendar from anywhere, until you reset it. The dashboard treats it as write-only: it is never sent back to the browser, shown in the Settings panel, or written to the logs. If it may have been exposed, reset it in Google Calendar (**Integrate calendar → Reset**) and paste the new one.
 
 ### Option B — Service Account (for API access)
 
@@ -177,6 +180,18 @@ For a dedicated Pi display, also add to `/etc/xdg/lxsession/LXDE-pi/autostart`:
 
 ---
 
+## Security
+
+TL-Dashboard has **no login** — it is meant for a trusted home network. Anyone who can reach the port can view the dashboard and change its settings. With that in mind:
+
+- **Set `ALLOWED_HOSTS`** to the names/addresses you open the dashboard by. Without it, a malicious web page opened on any computer on your network can use *DNS rebinding* to talk to the dashboard as if it were the dashboard itself. Loopback is always allowed, so the health check keeps working.
+- **Don't expose it to the internet.** If you use a reverse proxy, keep it internal, or add authentication at the proxy. If the proxy runs on the same host, bind the port to loopback (`"127.0.0.1:18181:3001"` in `docker-compose.yml`).
+- **Settings are validated.** Only known settings with sane values are accepted (timezone, coordinates, codes, ranges, http(s) URLs); anything else is rejected. Settings writes must be same-origin JSON, so other websites cannot submit them.
+- **Secrets stay on the server.** The iCal URL is never returned by the API. `data/settings.json` is written with mode `0600`.
+- **The container is locked down** in the provided `docker-compose.yml`: read-only filesystem (except `./data`), all capabilities dropped, `no-new-privileges`, non-root user, no npm/yarn in the image.
+
+---
+
 ## Updating
 
 Pull the latest images and restart:
@@ -190,11 +205,15 @@ docker compose up -d
 
 ## Troubleshooting
 
-**Calendar shows "unavailable"** — verify your iCal URL or service account key path. Check backend logs: `docker compose logs backend`.
+**Calendar shows "unavailable"** — verify your iCal URL or service account key path. Check the logs: `docker compose logs dashboard`.
 
 **SBB shows no departures** — ensure `SBB_STATION_NAME` matches exactly how the station appears on the SBB website (e.g. `Zürich HB`, not `Zurich HB`).
 
-**Port 18181 already in use** — change the host port in `docker-compose.yml` from `18181:80` to another port.
+**Browser shows "Misdirected request" (HTTP 421)** — the address you used is not in `ALLOWED_HOSTS`. Add it (with `:port` only if you want to restrict it to that port) and restart.
+
+**Settings won't save** — the panel shows the reason (e.g. an invalid timezone or an out-of-range value). Fix the field and save again.
+
+**Port 18181 already in use** — change the host port in `docker-compose.yml` from `18181:3001` to another port.
 
 ---
 

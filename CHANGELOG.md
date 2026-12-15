@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+Security release. A five-lens audit with adversarial verification (48 findings, none refuted by the verifiers, deduplicated to the items below) plus the first dependency round since v0.6.1.
+
+### Security
+- **Private calendar URL no longer exposed (critical).** Google's "secret address in iCal format" is a bearer secret, and it was returned in full by `GET /api/config`, `GET /api/settings` and `GET /api/calendar` (`calendarId`) to anyone who could reach the dashboard. `Access-Control-Allow-Origin: *` also let any web page open on the LAN read it. The `split('?')` "redaction" did nothing, because the secret is in the URL *path*. The URL is now write-only: `/api/config` returns only `calendarIcalConfigured`, `GET /api/settings` is gone, `/api/calendar` returns the host as its label, and logs show the host only. **If you ran an earlier version where other people could reach it, reset the secret address in Google Calendar.**
+- **CORS removed.** The SPA is same-origin; no cross-origin access is granted any more.
+- **Settings are validated.** `POST /api/settings` accepted arbitrary keys and values and wrote them to disk. It now takes an allowlist of keys, each type- and range-checked (IANA timezone, coordinates, 2-letter country, region codes, ICAO, http(s) URLs, numeric ranges), and returns 400 listing the problems. The same validators sanitise `settings.json` at startup, so an old or hand-edited file can't brick the display (an invalid timezone used to crash the whole UI for every viewer).
+- **Cross-site and DNS-rebinding protection.** Settings writes require `application/json` and a matching `Origin`. The new `ALLOWED_HOSTS` setting refuses unknown `Host` headers with 421, which blocks DNS rebinding (loopback is always allowed for the health check).
+- **Bounded outbound fetches.** The iCal URL and RSS feeds (both settable from the UI) are fetched with a byte cap (5 MB / 2 MB), a hard deadline that aborts the transfer, limited redirects and http(s) only. An endless or huge feed used to be able to crash the process.
+- **No error details to clients.** Routes returned `String(err)` (upstream URLs and messages). Details now stay in the server log.
+- **Security headers.** CSP (`script-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP; `X-Powered-By` disabled. JSON bodies are capped at 16 KB.
+- **Container hardening.** Base image pinned by digest; npm, npx, yarn and corepack removed from the runtime image; `docker-compose.yml` runs the container read-only with all capabilities dropped and `no-new-privileges`. `settings.json` is written atomically with mode `0600`. `.dockerignore` patterns now apply in subdirectories, so a stray `backend/.env` can't enter the build context.
+- **CI supply chain.** Every action is pinned to a full commit SHA; the workflow token is read-only and not persisted after checkout; an `npm audit --audit-level=high` gate runs on production dependencies of both workspaces; published images carry max-mode provenance and an SBOM. Dependabot npm updates now wait a 3-day cooldown after a release (security updates are not delayed).
+
+### Fixed
+- **Calendar events with parameters crashed the dashboard.** node-ical returns `{params, val}` for properties like `SUMMARY;LANGUAGE=de:…` (common in Outlook invites); rendering that object crashed React. Calendar and RSS text fields are now always coerced to strings.
+- **One bad widget no longer blanks the display.** Each widget has its own error boundary that shows a placeholder and retries after a minute; previously any render error replaced the whole dashboard, settings panel included.
+- **The RSS feeds setting was ignored.** The Settings panel saved it, but the backend only read `RSS_FEEDS`. It now uses the setting.
+- **`/api/metar?icao=` removed.** The unauthenticated override let any client bypass the cache and trigger three upstream requests per arbitrary code; the configured airport is used.
+- Concurrent cache misses now share one upstream request, and failures are remembered for 30 s instead of being retried on every poll.
+- The holiday country code is validated and URL-encoded before it goes into the upstream path.
+- Event descriptions (often meeting links or dial-in codes) are no longer sent to the browser; the dashboard never showed them.
+- The Settings panel shows the server's validation message when a save fails.
+
+### Changed
+- **Dependencies** — merged #12 (googleapis 181), #14 (dotenv 18), #20 (axios 1.21, express 5.3, node-ical 0.27.3, tsx 4.23), #22 (React 19.3.1, Vite 8.4, Tailwind 4.3.5, lucide-react 1.81 and others). `npm update` also cleared three transitive advisories no Dependabot PR covered: body-parser (HIGH, GHSA-27r3-jxmh-p828), follow-redirects (HIGH, GHSA-q3jh-wrc6-jgq8 and two related), qs (MODERATE, GHSA-6pq8-jhm2-2vcw). `npm audit`: 0 / 0.
+- **@types/node pinned to 24** to match the node:24 runtime (instead of #11's 26), with a Dependabot ignore for its majors.
+- `cors` and `@types/cors` removed.
+
+---
+
 ## [0.6.1] — 2026-09-13
 
 Dependency and CI maintenance — the first Dependabot round. All five dependency PRs merged (#3, #4, #5, #6, #7); the sixth (#2, Node 26) is superseded by a deliberate move to the Node 24 LTS line.

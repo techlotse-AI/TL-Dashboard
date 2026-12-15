@@ -84,7 +84,18 @@ All environment variables are parsed here with typed defaults. No other file rea
 
 ### Caching
 
-Each service module maintains a simple in-memory cache with a TTL. On cache miss the external API is called; on hit the cached value is returned immediately. This ensures the dashboard responds instantly even when upstream APIs are slow.
+Each service module maintains a simple in-memory cache with a TTL. On cache miss the external API is called; on hit the cached value is returned immediately. This ensures the dashboard responds instantly even when upstream APIs are slow. Concurrent misses for the same key share one upstream request, and a failed fetch is remembered for 30 s so a broken upstream is not hammered on every poll.
+
+### Security model
+
+There is no authentication (it is a wall display on a home network). Instead:
+
+- **Host allowlist** (`ALLOWED_HOSTS`) — blocks DNS rebinding, the one way a web page on another site can make a LAN browser talk to the API as same-origin.
+- **No CORS** — the SPA is same-origin, so no cross-origin access is granted. Settings writes additionally require `application/json` and a matching `Origin`.
+- **Settings allowlist** — `settingsService.validateSettingsUpdate()` checks every key and value; the same validators sanitise `settings.json` at load.
+- **Secrets are write-only** — the iCal URL never leaves the server (`getPublicConfig()`), is logged by host only, and `settings.json` is `0600`.
+- **Bounded outbound fetches** — URLs from settings (iCal, RSS) go through `fetchTextBounded()`: http(s) only, byte cap, hard deadline, limited redirects. Upstream error details are logged, never returned.
+- **Headers** — CSP (`script-src 'self'`; Google Fonts is the only third party), `nosniff`, `frame-ancestors 'none'`, no `X-Powered-By`.
 
 ### Data sources
 
@@ -130,10 +141,12 @@ All endpoints are served under `/api/`.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/health` | Liveness check — returns `{ status: "ok" }` |
-| `GET` | `/api/config` | Non-sensitive runtime config for the frontend |
+| `GET` | `/api/config` | Effective config for the frontend. Secret-free: the iCal URL is reduced to `calendarIcalConfigured: boolean` |
+| `POST` | `/api/settings` | Save settings. `application/json` only, same-origin only, every key validated against an allowlist (400 lists the problems). `calendarIcalUrl` is write-only; send `""` to remove it. There is no `GET` |
 | `GET` | `/api/weather` | Current conditions, hourly for today + tomorrow, today's hi/lo + sun times, 3-day forecast |
 | `GET` | `/api/transport` | SBB departure board + commute options |
-| `GET` | `/api/calendar` | Upcoming Google Calendar events |
+| `GET` | `/api/calendar` | Upcoming events (title, time, location — no descriptions). `calendarId` is a non-secret label |
+| `GET` | `/api/metar` | Decoded METAR for the configured ICAO code (no query override) |
 | `GET` | `/api/holidays` | Upcoming Swiss public holidays |
 | `GET` | `/api/rss` | Latest RSS/Atom headlines |
 

@@ -11,7 +11,7 @@ router.get('/', async (_req: Request, res: Response) => {
     res.json(data);
   } catch (err) {
     logger.error(`Weather route error: ${err}`);
-    res.status(502).json({ error: 'Failed to fetch weather data', detail: String(err) });
+    res.status(502).json({ error: 'Weather data is temporarily unavailable' });
   }
 });
 

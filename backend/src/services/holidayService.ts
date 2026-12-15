@@ -46,7 +46,7 @@ function relevantTowns(counties: string[] | null, towns: string[]): string[] {
 }
 
 async function fetchYearHolidays(year: number, country: string, towns: string[]): Promise<PublicHoliday[]> {
-  const { data } = await axios.get(`${BASE_URL}/PublicHolidays/${year}/${country}`, {
+  const { data } = await axios.get(`${BASE_URL}/PublicHolidays/${year}/${encodeURIComponent(country)}`, {
     timeout: 10000,
   });
 
@@ -76,8 +76,12 @@ export async function fetchHolidays(): Promise<HolidayData> {
   const now = new Date();
   const currentYear = now.getFullYear();
   const cfg = getEffectiveConfig();
-  const country = cfg.holidayCountry || config.holidays.country;
-  const towns = [cfg.holidayTown1 || config.holidays.town1, cfg.holidayTown2 || config.holidays.town2].filter(Boolean);
+  // Settings are validated on write, but env values are not — keep the URL path safe either way
+  const country = String(cfg.holidayCountry || config.holidays.country).trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) throw new Error('Invalid holiday country code');
+  const towns = [cfg.holidayTown1 || config.holidays.town1, cfg.holidayTown2 || config.holidays.town2]
+    .map((t) => String(t ?? '').trim().toUpperCase())
+    .filter(Boolean);
 
   return withCache(cache, `holidays-${country}-${currentYear}`, async () => {
     logger.info(`Fetching public holidays for ${country} ${currentYear}`);

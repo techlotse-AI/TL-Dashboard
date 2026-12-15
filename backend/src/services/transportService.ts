@@ -190,6 +190,8 @@ function failedWindow(
   err: unknown,
 ): CommuteWindow {
   const { date } = serviceDateAndTime(time);
+  // Details stay in the server log; the client only needs to know the route failed
+  logger.warn(`Commute ${label} window failed: ${(err as Error)?.message ?? err}`);
   return {
     label,
     from,
@@ -197,7 +199,7 @@ function failedWindow(
     date,
     targetTime: time,
     options: [],
-    error: String(err),
+    error: 'unavailable',
   };
 }
 
