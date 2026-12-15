@@ -9,6 +9,8 @@ export interface AppConfig {
   commuteToStation: string;
   /** The iCal URL itself is a secret and is never sent to the browser. */
   calendarIcalConfigured: boolean;
+  /** Where it comes from: the Settings panel can only remove a 'settings' URL. */
+  calendarIcalSource: 'settings' | 'env' | 'none';
   calendarDisplayDays: number;
   holidayCountry: string;
   holidayTown1: string;
@@ -38,7 +40,7 @@ export interface AppConfig {
 export type SavedSettings = Partial<Omit<AppConfig,
   'refreshWeatherMinutes'|'refreshTransportSeconds'|
   'refreshCalendarMinutes'|'refreshRssMinutes'|'metarRefreshMinutes'|
-  'calendarIcalConfigured'
+  'calendarIcalConfigured'|'calendarIcalSource'
 >> & { calendarIcalUrl?: string };
 
 // METAR

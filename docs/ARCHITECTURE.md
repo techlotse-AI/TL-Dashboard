@@ -90,11 +90,11 @@ Each service module maintains a simple in-memory cache with a TTL. On cache miss
 
 There is no authentication (it is a wall display on a home network). Instead:
 
-- **Host allowlist** (`ALLOWED_HOSTS`) — blocks DNS rebinding, the one way a web page on another site can make a LAN browser talk to the API as same-origin.
-- **No CORS** — the SPA is same-origin, so no cross-origin access is granted. Settings writes additionally require `application/json` and a matching `Origin`.
+- **Host check** (`security.ts`, always on) — blocks DNS rebinding, the one way a web page on another site can make a LAN browser talk to the API as same-origin. Without `ALLOWED_HOSTS`, IP literals, loopback and names that cannot exist in public DNS are served; with it, only the listed names plus loopback.
+- **No CORS** — the SPA is same-origin, so no cross-origin access is granted. Settings writes additionally require `application/json` and `Sec-Fetch-Site: same-origin` (falling back to an Origin check for clients that do not send it), which keeps working behind a proxy that rewrites `Host`.
 - **Settings allowlist** — `settingsService.validateSettingsUpdate()` checks every key and value; the same validators sanitise `settings.json` at load.
 - **Secrets are write-only** — the iCal URL never leaves the server (`getPublicConfig()`), is logged by host only, and `settings.json` is `0600`.
-- **Bounded outbound fetches** — URLs from settings (iCal, RSS) go through `fetchTextBounded()`: http(s) only, byte cap, hard deadline, limited redirects. Upstream error details are logged, never returned.
+- **Bounded outbound fetches** — URLs from settings (iCal, RSS) go through `fetchTextBounded()`: http(s) only, byte cap, hard deadline, limited redirects (no non-http(s) hop, no https→http downgrade). LAN hosts are deliberately allowed (self-hosted calendars), so anyone who can change settings can make the server fetch a LAN URL — only parsed titles are ever returned. Upstream error details are logged, never returned.
 - **Headers** — CSP (`script-src 'self'`; Google Fonts is the only third party), `nosniff`, `frame-ancestors 'none'`, no `X-Powered-By`.
 
 ### Data sources

@@ -85,6 +85,13 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
         working-directory: frontend
 
+      # The build toolchain (vite, tailwind, postcss) is in devDependencies but
+      # produces the shipped bundle. Gate it on critical only: high advisories
+      # there are usually about the dev server, which never runs in production.
+      - name: Audit frontend (build toolchain)
+        run: npm audit --audit-level=critical
+        working-directory: frontend
+
       - name: Type-check frontend
         run: npx tsc --noEmit
         working-directory: frontend

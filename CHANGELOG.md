@@ -7,18 +7,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Security release. A five-lens audit with adversarial verification (48 findings, none refuted by the verifiers, deduplicated to the items below) plus the first dependency round since v0.6.1.
+Security release. A five-lens audit with adversarial verification (48 findings, none refuted by the verifiers, deduplicated to the items below), a second independent review of the fix itself, and the first dependency round since v0.6.1.
+
+### Upgrade notes
+- **Opened by a domain name?** If you reach the dashboard by a real domain (e.g. `dashboard.example.com` through a reverse proxy), add it to `ALLOWED_HOSTS` in `.env` **before** upgrading, or you get *421 Misdirected request*. IP addresses, `localhost` and LAN-only names (`.local`, `.lan`, single-label) work without it.
+- **Then reset your Google Calendar secret address** (Integrate calendar → Reset) if the dashboard was reachable by anyone else, and paste the new one into Settings → Calendar. Do this *after* upgrading — earlier versions would leak the new address the same way.
+- If saving settings fails with a permissions message in the log, make `./data` writable by the container user: `sudo chown -R 100:101 ./data`.
 
 ### Security
 - **Private calendar URL no longer exposed (critical).** Google's "secret address in iCal format" is a bearer secret, and it was returned in full by `GET /api/config`, `GET /api/settings` and `GET /api/calendar` (`calendarId`) to anyone who could reach the dashboard. `Access-Control-Allow-Origin: *` also let any web page open on the LAN read it. The `split('?')` "redaction" did nothing, because the secret is in the URL *path*. The URL is now write-only: `/api/config` returns only `calendarIcalConfigured`, `GET /api/settings` is gone, `/api/calendar` returns the host as its label, and logs show the host only. **If you ran an earlier version where other people could reach it, reset the secret address in Google Calendar.**
 - **CORS removed.** The SPA is same-origin; no cross-origin access is granted any more.
 - **Settings are validated.** `POST /api/settings` accepted arbitrary keys and values and wrote them to disk. It now takes an allowlist of keys, each type- and range-checked (IANA timezone, coordinates, 2-letter country, region codes, ICAO, http(s) URLs, numeric ranges), and returns 400 listing the problems. The same validators sanitise `settings.json` at startup, so an old or hand-edited file can't brick the display (an invalid timezone used to crash the whole UI for every viewer).
-- **Cross-site and DNS-rebinding protection.** Settings writes require `application/json` and a matching `Origin`. The new `ALLOWED_HOSTS` setting refuses unknown `Host` headers with 421, which blocks DNS rebinding (loopback is always allowed for the health check).
-- **Bounded outbound fetches.** The iCal URL and RSS feeds (both settable from the UI) are fetched with a byte cap (5 MB / 2 MB), a hard deadline that aborts the transfer, limited redirects and http(s) only. An endless or huge feed used to be able to crash the process.
+- **Cross-site and DNS-rebinding protection.** Settings writes require `application/json` and `Sec-Fetch-Site: same-origin` (Origin fallback for clients without it) — this keeps working behind a reverse proxy that rewrites `Host`. A Host check, **on by default**, refuses unknown `Host` headers with 421, which blocks DNS rebinding: without `ALLOWED_HOSTS`, IP addresses, loopback and LAN-only names are served; with it, only the listed names plus loopback.
+- **Bounded outbound fetches.** The iCal URL and RSS feeds (both settable from the UI) are fetched with a byte cap (25 MB / 2 MB), a hard deadline that aborts the transfer, limited redirects (no non-http(s) hop, no https→http downgrade) and http(s) only. An endless or huge feed used to be able to crash the process. LAN URLs remain allowed on purpose (self-hosted calendars); see README *Security*.
 - **No error details to clients.** Routes returned `String(err)` (upstream URLs and messages). Details now stay in the server log.
 - **Security headers.** CSP (`script-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP; `X-Powered-By` disabled. JSON bodies are capped at 16 KB.
-- **Container hardening.** Base image pinned by digest; npm, npx, yarn and corepack removed from the runtime image; `docker-compose.yml` runs the container read-only with all capabilities dropped and `no-new-privileges`. `settings.json` is written atomically with mode `0600`. `.dockerignore` patterns now apply in subdirectories, so a stray `backend/.env` can't enter the build context.
-- **CI supply chain.** Every action is pinned to a full commit SHA; the workflow token is read-only and not persisted after checkout; an `npm audit --audit-level=high` gate runs on production dependencies of both workspaces; published images carry max-mode provenance and an SBOM. Dependabot npm updates now wait a 3-day cooldown after a release (security updates are not delayed).
+- **Container hardening.** Base image pinned by digest; npm, npx, yarn and corepack removed from the runtime image; `docker-compose.yml` runs the container read-only with all capabilities dropped and `no-new-privileges`. `settings.json` is written atomically with mode `0600`, and an existing file from an older version is tightened to `0600` at startup. `.dockerignore` patterns now apply in subdirectories, so a stray `backend/.env` can't enter the build context.
+- **CI supply chain.** Every action is pinned to a full commit SHA; the workflow token is read-only and not persisted after checkout; `npm audit` gates run on production dependencies of both workspaces (high) and the frontend build toolchain (critical); published images carry max-mode provenance and an SBOM. Dependabot npm updates now wait a 3-day cooldown after a release (security updates are not delayed).
 
 ### Fixed
 - **Calendar events with parameters crashed the dashboard.** node-ical returns `{params, val}` for properties like `SUMMARY;LANGUAGE=de:…` (common in Outlook invites); rendering that object crashed React. Calendar and RSS text fields are now always coerced to strings.
@@ -28,7 +33,9 @@ Security release. A five-lens audit with adversarial verification (48 findings, 
 - Concurrent cache misses now share one upstream request, and failures are remembered for 30 s instead of being retried on every poll.
 - The holiday country code is validated and URL-encoded before it goes into the upstream path.
 - Event descriptions (often meeting links or dial-in codes) are no longer sent to the browser; the dashboard never showed them.
-- The Settings panel shows the server's validation message when a save fails.
+- The Settings panel shows the server's validation message when a save fails, and saves only the fields you changed — an unusual `.env` default can no longer block unrelated saves.
+- "Remove the saved iCal URL" is only offered when the URL was set in Settings; one from `CALENDAR_ICAL_URL` is labelled as such.
+- Holiday region codes accept any country's ISO 3166-2 form (`ZH`, `CH-ZH`, `DE-BY`, `AT-9`).
 
 ### Changed
 - **Dependencies** — merged #12 (googleapis 181), #14 (dotenv 18), #20 (axios 1.21, express 5.3, node-ical 0.27.3, tsx 4.23), #22 (React 19.3.1, Vite 8.4, Tailwind 4.3.5, lucide-react 1.81 and others). `npm update` also cleared three transitive advisories no Dependabot PR covered: body-parser (HIGH, GHSA-27r3-jxmh-p828), follow-redirects (HIGH, GHSA-q3jh-wrc6-jgq8 and two related), qs (MODERATE, GHSA-6pq8-jhm2-2vcw). `npm audit`: 0 / 0.

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { validateSettingsUpdate, applySettingsUpdate } from '../services/settingsService';
+import { isSameOriginWrite } from '../security';
 import { logger } from '../logger';
 
 const router = Router();
@@ -14,9 +15,11 @@ const router = Router();
  *  - only `application/json` bodies are accepted, so a plain HTML form or a
  *    `text/plain` fetch from another site cannot write settings without a CORS
  *    preflight — and the server answers no preflight (no CORS middleware);
- *  - if the browser sends an Origin header, its host must match the Host header.
- *  - DNS rebinding (attacker page made same-origin) is handled by the
- *    ALLOWED_HOSTS check in index.ts.
+ *  - the request must come from the dashboard's own page (Sec-Fetch-Site,
+ *    falling back to Origin — see security.ts). This keeps working behind a
+ *    reverse proxy that rewrites Host, and in the Vite dev proxy.
+ *  - DNS rebinding (attacker page made same-origin) is handled by the Host
+ *    check in index.ts.
  */
 router.post('/', (req: Request, res: Response) => {
   if (!req.is('application/json')) {
@@ -24,15 +27,11 @@ router.post('/', (req: Request, res: Response) => {
     return;
   }
 
-  const origin = req.get('origin');
-  if (origin) {
-    let originHost = '';
-    try { originHost = new URL(origin).host.toLowerCase(); } catch { /* invalid origin */ }
-    if (originHost !== (req.get('host') ?? '').toLowerCase()) {
-      logger.warn(`Rejected cross-origin settings write from ${origin.slice(0, 100)}`);
-      res.status(403).json({ error: 'Cross-origin settings writes are not allowed' });
-      return;
-    }
+  if (!isSameOriginWrite(req)) {
+    const from = (req.get('origin') ?? req.get('sec-fetch-site') ?? '?').slice(0, 100);
+    logger.warn(`Rejected cross-site settings write (${from})`);
+    res.status(403).json({ error: 'Cross-site settings writes are not allowed' });
+    return;
   }
 
   const update = validateSettingsUpdate(req.body);

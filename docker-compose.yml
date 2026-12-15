@@ -4,7 +4,7 @@
 # Pulls a pre-built image from DockerHub. No local build required.
 #
 # Usage:
-#   cp .env.example .env       # configure once — set ALLOWED_HOSTS (see below)
+#   cp .env.example .env       # configure once (see ALLOWED_HOSTS below)
 #   docker compose up -d       # start
 #   docker compose pull        # update to latest
 #   docker compose down        # stop
@@ -12,7 +12,7 @@
 # Open http://localhost:18181 in a browser.
 #
 # The dashboard has no login. Anyone who can reach the port can view it and
-# change its settings, so keep it on a trusted network and set ALLOWED_HOSTS.
+# change its settings, so keep it on a trusted network.
 # ─────────────────────────────────────────────────────────────────────────────
 name: tl-dashboard
 
@@ -34,10 +34,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      # Names/addresses the dashboard is opened by (comma-separated). Requests
-      # for any other Host are refused — this blocks DNS-rebinding attacks from
-      # web pages on the LAN. Set it in .env, e.g.
-      #   ALLOWED_HOSTS=dashboard.example.lan,192.168.1.20:18181
+      # Host names the dashboard answers for — required if you open it by a real
+      # domain name (IPs and .local/.lan names work without it). Blocks
+      # DNS-rebinding attacks from web pages on the LAN. Set it in .env, e.g.
+      #   ALLOWED_HOSTS=dashboard.example.com,192.168.1.20:18181
     volumes:
       # ── Persistent settings (UI-saved config survives restarts) ───────────
       - ./data:/app/data

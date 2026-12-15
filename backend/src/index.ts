@@ -3,6 +3,7 @@ import path from 'path';
 import { config } from './config';
 import { logger } from './logger';
 import { loadSettings, getPublicConfig } from './services/settingsService';
+import { hostAllowed, allowedHostsConfigured, allowedHostsList } from './security';
 
 import healthRouter      from './routes/health';
 import weatherRouter     from './routes/weather';
@@ -19,34 +20,18 @@ loadSettings();
 const app = express();
 app.disable('x-powered-by');
 
-// ── Host allowlist (DNS-rebinding protection) ────────────────────────────────
-// The API has no authentication. Without a Host check, a web page on any
-// attacker domain can rebind its DNS to this server's LAN address and then
-// read and write the API as if it were same-origin. Set ALLOWED_HOSTS to the
-// names/addresses the dashboard is reached by. Loopback is always allowed so
-// the container HEALTHCHECK keeps working.
-const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
-const allowedHosts = config.allowedHosts
-  .split(',')
-  .map((h) => h.trim().toLowerCase())
-  .filter(Boolean);
-
-function hostAllowed(hostHeader: string | undefined): boolean {
-  if (!hostHeader) return false;
-  const host = hostHeader.toLowerCase();
-  const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
-  if (LOOPBACK.includes(name)) return true;
-  // An entry with a port must match exactly; an entry without one matches any port
-  return allowedHosts.some((entry) => entry === host || entry === name);
-}
-
-if (allowedHosts.length > 0) {
-  app.use((req, res, next) => {
-    if (hostAllowed(req.get('host'))) return next();
-    logger.warn(`Rejected request for unknown Host "${(req.get('host') ?? '').slice(0, 100)}"`);
-    res.status(421).type('text/plain').send('Misdirected request');
-  });
-}
+// ── Host check (DNS-rebinding protection) — always on ────────────────────────
+// See security.ts. Without ALLOWED_HOSTS, IP addresses, loopback and LAN-only
+// names are accepted; a public domain name must be listed in ALLOWED_HOSTS.
+app.use((req, res, next) => {
+  if (hostAllowed(req.get('host'))) return next();
+  const host = (req.get('host') ?? '').slice(0, 100);
+  logger.warn(`Rejected request for Host "${host}" — add it to ALLOWED_HOSTS if it is legitimate`);
+  res.status(421).type('text/plain').send(
+    `Misdirected request: "${host.replace(/[^\w.:\-[\]]/g, '')}" is not an allowed host name for this dashboard.\n` +
+    'If this is the address you use, add it to ALLOWED_HOSTS in .env and restart.\n',
+  );
+});
 
 // ── Security headers ─────────────────────────────────────────────────────────
 // Google Fonts is the only third-party origin the page uses.
@@ -134,10 +119,10 @@ app.listen(config.port, () => {
   logger.info(`TL-Dashboard API listening on port ${config.port} (${config.nodeEnv})`);
   logger.info(`Timezone: ${config.timezone}`);
   logger.info(`Station: ${config.transport.stationName}`);
-  if (allowedHosts.length === 0) {
-    logger.warn('ALLOWED_HOSTS is not set — any Host header is accepted. Set it to the names/IPs the dashboard is reached by (protects against DNS rebinding).');
+  if (allowedHostsConfigured) {
+    logger.info(`Allowed hosts: ${allowedHostsList.join(', ')} (+ loopback)`);
   } else {
-    logger.info(`Allowed hosts: ${allowedHosts.join(', ')} (+ loopback)`);
+    logger.info('ALLOWED_HOSTS not set — serving IP addresses, loopback and LAN-only names (.local, .lan, single-label …). Add public names such as dashboard.example.com to ALLOWED_HOSTS.');
   }
 });
 

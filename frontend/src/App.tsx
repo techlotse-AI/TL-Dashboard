@@ -27,6 +27,7 @@ const DEFAULT_CONFIG: AppConfig = {
   weatherLon: '8.5417',
   commuteToStation: '',
   calendarIcalConfigured: false,
+  calendarIcalSource: 'none',
   calendarDisplayDays: 14,
   holidayCountry: 'CH',
   holidayTown1: '',

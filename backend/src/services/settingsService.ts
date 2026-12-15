@@ -79,6 +79,8 @@ export interface EffectiveConfig {
 /** What /api/config returns: the effective config minus secrets. */
 export type PublicConfig = Omit<EffectiveConfig, 'calendarIcalUrl'> & {
   calendarIcalConfigured: boolean;
+  /** Where the iCal URL comes from — the Settings panel can only remove a 'settings' one. */
+  calendarIcalSource: 'settings' | 'env' | 'none';
 };
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -161,17 +163,19 @@ const VALIDATORS: Record<keyof SavedSettings, Validator> = {
     if ('error' in r) return r;
     return isHttpUrl(String(r.value)) ? r : { error: 'must be an http(s) URL' };
   },
-  calendarDisplayDays: int(1, 60),
+  calendarDisplayDays: int(1, 365),
   holidayCountry: text(2, { pattern: /^[A-Z]{2}$/, upper: true, hint: 'must be a 2-letter country code' }),
-  holidayTown1: text(6, { allowEmpty: true, pattern: /^(CH-)?[A-Z0-9]{1,3}$/, upper: true, hint: 'must be a region code such as ZH' }),
-  holidayTown2: text(6, { allowEmpty: true, pattern: /^(CH-)?[A-Z0-9]{1,3}$/, upper: true, hint: 'must be a region code such as ZH' }),
-  holidaysMaxItems: int(1, 30),
+  // ISO 3166-2 subdivision, with or without the country prefix: ZH, CH-ZH, BY, DE-BY, AT-9
+  holidayTown1: text(6, { allowEmpty: true, pattern: /^(?:[A-Z]{2}-)?[A-Z0-9]{1,3}$/, upper: true, hint: 'must be a region code such as ZH or DE-BY' }),
+  holidayTown2: text(6, { allowEmpty: true, pattern: /^(?:[A-Z]{2}-)?[A-Z0-9]{1,3}$/, upper: true, hint: 'must be a region code such as ZH or DE-BY' }),
+  holidaysMaxItems: int(1, 50),
   rssFeeds: (v) => {
-    const r = text(8192)(v);
-    if ('error' in r) return r;
-    const feeds = String(r.value).split(',').map((f) => f.trim()).filter(Boolean);
+    if (typeof v !== 'string') return { error: 'must be a string' };
+    if (v.length > 16384) return { error: 'is too long' };
+    // Commas, newlines or whitespace separate feeds (env values may be multi-line)
+    const feeds = v.split(/[\s,]+/).map((f) => f.trim()).filter(Boolean);
     if (feeds.length === 0) return { error: 'must contain at least one feed URL' };
-    if (feeds.length > 10) return { error: 'must contain at most 10 feeds' };
+    if (feeds.length > 20) return { error: 'must contain at most 20 feeds' };
     const bad = feeds.find((f) => f.length > 2048 || !isHttpUrl(f));
     if (bad) return { error: 'must be http(s) URLs separated by commas' };
     return { value: feeds.join(',') };
@@ -267,18 +271,37 @@ export function loadSettings(): void {
     _settings = {};
     logger.error(`settings.json is not valid JSON — ignoring it (${(err as Error).message})`);
   }
+  // Files written by older versions were world-readable and may hold the iCal secret
+  try {
+    fs.chmodSync(settingsFilePath(), 0o600);
+  } catch (err) {
+    logger.warn(`Could not restrict settings.json to mode 600 (${(err as Error).message})`);
+  }
 }
 
-/** Apply an already-validated update and persist it atomically (0600 — it can hold a secret). */
+/** Apply an already-validated update and persist it (0600 — it can hold a secret). */
 export function applySettingsUpdate(set: SavedSettings, clear: (keyof SavedSettings)[]): void {
   const next: SavedSettings = { ..._settings, ...set };
   for (const k of clear) delete next[k];
 
   fs.mkdirSync(config.data.path, { recursive: true });
   const file = settingsFilePath();
+  const body = JSON.stringify(next, null, 2);
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf-8', mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    // Atomic: a crash mid-write can never leave a truncated settings.json
+    fs.writeFileSync(tmp, body, { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'EACCES' && code !== 'EPERM') throw err;
+    // The data directory isn't writable but the file may be (hosts that fixed
+    // permissions with chmod on the file only) — fall back to writing in place.
+    logger.warn(`Data directory not writable (${code}); writing settings.json in place. Fix with: chown -R 100:101 ./data`);
+    fs.writeFileSync(file, body, { encoding: 'utf-8', mode: 0o600 });
+    try { fs.chmodSync(file, 0o600); } catch { /* not our file — leave as is */ }
+  }
   _settings = next;
   logger.info('User settings saved');
 }
@@ -320,5 +343,6 @@ export function getEffectiveConfig(): EffectiveConfig {
 /** The config the frontend may see — the secret iCal URL is reduced to a flag. */
 export function getPublicConfig(): PublicConfig {
   const { calendarIcalUrl, ...rest } = getEffectiveConfig();
-  return { ...rest, calendarIcalConfigured: !!calendarIcalUrl };
+  const calendarIcalSource = _settings.calendarIcalUrl ? 'settings' : config.calendar.icalUrl ? 'env' : 'none';
+  return { ...rest, calendarIcalConfigured: !!calendarIcalUrl, calendarIcalSource };
 }

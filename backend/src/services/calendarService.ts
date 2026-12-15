@@ -44,8 +44,8 @@ const cache = getCache('calendar', config.calendar.refreshMinutes * 60);
 
 // ── iCal fetcher ───────────────────────────────────────────────────────────────
 
-/** iCal files are small; anything this big is hostile or a misconfiguration. */
-const ICAL_MAX_BYTES = 5 * 1024 * 1024;
+/** Large, long-lived calendars reach a few MB; beyond this it is hostile or a misconfiguration. */
+const ICAL_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
  * node-ical returns `{ params, val }` instead of a string when a property has

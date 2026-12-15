@@ -40,9 +40,11 @@ const cache = getCache('holidays', 24 * 60 * 60); // cache 24h — holidays don'
 function relevantTowns(counties: string[] | null, towns: string[]): string[] {
   if (!towns.length) return [];
   if (!counties) return towns; // national holiday applies to all
-  // county codes from API come as "CH-ZH", compare both formats
-  const normalised = counties.map((c) => c.replace('CH-', ''));
-  return towns.filter((t) => normalised.includes(t.replace('CH-', '')));
+  // County codes come as ISO 3166-2 ("CH-ZH", "DE-BY"); towns may be given with
+  // or without the country prefix — compare the subdivision part only.
+  const sub = (code: string) => code.toUpperCase().replace(/^[A-Z]{2}-/, '');
+  const normalised = counties.map(sub);
+  return towns.filter((t) => normalised.includes(sub(t)));
 }
 
 async function fetchYearHolidays(year: number, country: string, towns: string[]): Promise<PublicHoliday[]> {
