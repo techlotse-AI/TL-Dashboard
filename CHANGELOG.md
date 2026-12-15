@@ -38,7 +38,7 @@ Security release. A five-lens audit with adversarial verification (48 findings, 
 - Holiday region codes accept any country's ISO 3166-2 form (`ZH`, `CH-ZH`, `DE-BY`, `AT-9`).
 
 ### Changed
-- **Dependencies** — merged #12 (googleapis 181), #14 (dotenv 18), #20 (axios 1.21, express 5.3, node-ical 0.27.3, tsx 4.23), #22 (React 19.3.1, Vite 8.4, Tailwind 4.3.5, lucide-react 1.81 and others). `npm update` also cleared three transitive advisories no Dependabot PR covered: body-parser (HIGH, GHSA-27r3-jxmh-p828), follow-redirects (HIGH, GHSA-q3jh-wrc6-jgq8 and two related), qs (MODERATE, GHSA-6pq8-jhm2-2vcw). `npm audit`: 0 / 0.
+- **Dependencies** — merged #12 and #23 (googleapis 178 → 191), #14 (dotenv 18), #20 (axios 1.21, express 5.3, node-ical 0.27.3, tsx 4.23), #22 (React 19.3.1, Vite 8.4, Tailwind 4.3.5, lucide-react 1.81 and others). `npm update` also cleared three transitive advisories no Dependabot PR covered: body-parser (HIGH, GHSA-27r3-jxmh-p828), follow-redirects (HIGH, GHSA-q3jh-wrc6-jgq8 and two related), qs (MODERATE, GHSA-6pq8-jhm2-2vcw). `npm audit`: 0 / 0.
 - **@types/node pinned to 24** to match the node:24 runtime (instead of #11's 26), with a Dependabot ignore for its majors.
 - `cors` and `@types/cors` removed.
 
